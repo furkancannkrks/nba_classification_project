@@ -1,0 +1,15 @@
+{
+  "model": "XGBoost",
+  "train_set": "smote",
+  "model_path": "best_model.joblib",
+  "selection_metric": "macro_f1",
+  "test_metrics": {
+    "accuracy": 0.887232,
+    "macro_precision": 0.865264,
+    "macro_recall": 0.883704,
+    "macro_f1": 0.874099,
+    "weighted_f1": 0.887511,
+    "roc_auc_ovr": 0.975087,
+    "pr_auc_macro": 0.950976
+  }
+}
