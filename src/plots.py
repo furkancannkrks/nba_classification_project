@@ -150,7 +150,7 @@ def plot_feature_importance(shap_values: np.ndarray, X: pd.DataFrame):
         max_display=MAX_DISPLAY,
         show=False,
     )
-    plt.title("SHAP Global Ozellik Onemi (ortalama |SHAP|) - XGBoost")
+    plt.title("SHAP Global Feature Importance (average |SHAP|) - XGBoost")
     path = VISUALS_DIR / "shap_feature_importance.png"
     _save_current_figure(path)
     return path
@@ -185,7 +185,7 @@ def plot_beeswarm_per_class(shap_values: np.ndarray, X: pd.DataFrame):
             max_display=MAX_DISPLAY,
             show=False,
         )
-        plt.title(f"SHAP Beeswarm - Sinif {c}: {class_name}")
+        plt.title(f"SHAP Beeswarm - Class {c}: {class_name}")
         path = VISUALS_DIR / f"shap_summary_{class_name.lower()}.png"
         _save_current_figure(path)
         paths.append(path)

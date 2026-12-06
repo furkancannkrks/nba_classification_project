@@ -170,8 +170,8 @@ def plot_missingness():
     )
 
     ax_bar.barh(missing_pct.index, missing_pct.values, color="#4C72B0")
-    ax_bar.set_xlabel("Eksik deger orani (%)")
-    ax_bar.set_title("Sutun bazinda eksiklik (Ham X_train)")
+    ax_bar.set_xlabel("Missing Value Rate (%)")
+    ax_bar.set_title("Column-wise Missingness (Raw X_train)")
     for i, value in enumerate(missing_pct.values):
         ax_bar.text(value + 0.5, i, f"{value:.1f}%", va="center",
                     fontsize=7)
@@ -189,8 +189,8 @@ def plot_missingness():
     tick_pos = np.linspace(0, len(seasons) - 1, 8).astype(int)
     ax_map.set_yticks(tick_pos)
     ax_map.set_yticklabels(seasons[tick_pos])
-    ax_map.set_ylabel("Sezon (eskiden yeniye)")
-    ax_map.set_title("Eksiklik deseni (siyah = eksik)")
+    ax_map.set_ylabel("Season (Oldest to Newest)")
+    ax_map.set_title("Missingness Pattern (Black = Missing)")
 
     return _save_figure(fig, "missingness.png")
 
@@ -212,8 +212,8 @@ def plot_class_distribution(y_sets: dict):
 
     ax.set_xticks(x)
     ax.set_xticklabels(CLASS_NAMES)
-    ax.set_ylabel("Satir sayisi")
-    ax.set_title("Egitim setlerinde sinif dagilimi")
+    ax.set_ylabel("Sample Count")
+    ax.set_title("Class Distribution Across Training Sets")
     ax.legend()
     return _save_figure(fig, "class_distribution.png")
 
@@ -261,17 +261,17 @@ def plot_kde_distributions(X_real_min, X_smote_syn, X_ctgan_syn):
     axes = np.atleast_1d(axes).ravel()
 
     for ax, feature in zip(axes, features):
-        _kde_line(ax, X_real_min[feature], "Gercek", "black")
+        _kde_line(ax, X_real_min[feature], "Real", "black")
         _kde_line(ax, X_smote_syn[feature], "SMOTE", "#DD8452", "--")
         _kde_line(ax, X_ctgan_syn[feature], "CTGAN", "#8172B3", ":")
         ax.set_title(feature)
-        ax.set_ylabel("Yogunluk")
+        ax.set_ylabel("Density")
     for ax in axes[len(features):]:
         ax.axis("off")
 
     axes[0].legend()
-    fig.suptitle("KDE: Gercek (azinlik siniflari) vs. Sentetik dagilimlar "
-                 "(olceklenmis degerler)", fontsize=13)
+    fig.suptitle("KDE: Real (Minority Classes) vs. Synthetic Distributions "
+                 "(Scaled Features)", fontsize=13)
     return _save_figure(fig, "kde_distributions.png")
 
 
@@ -311,8 +311,8 @@ def plot_correlation_delta(X_real_min, X_smote_syn, X_ctgan_syn):
         ax.set_yticks(range(len(delta.columns)))
         ax.set_xticklabels(delta.columns, rotation=90, fontsize=6)
         ax.set_yticklabels(delta.columns, fontsize=6)
-        ax.set_title(f"{name}: |corr_gercek - corr_sentetik|  "
-                     f"(ortalama = {mean_delta:.4f})")
+        ax.set_title(f"{name}: |corr_real - corr_synthetic|  "
+                     f"(average = {mean_delta:.4f})")
         fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
 
     return _save_figure(fig, "correlation_delta.png")
@@ -412,12 +412,12 @@ def plot_tabnet_masks(model, X_test: pd.DataFrame):
     for step, ax in enumerate(axes):
         im = ax.imshow(masks[step][:MASK_N_SAMPLES], aspect="auto",
                        cmap="viridis", interpolation="nearest")
-        ax.set_ylabel(f"Adim {step + 1}\n(test ornegi)")
+        ax.set_ylabel(f"Step {step + 1}\n(Test Sample)")
         fig.colorbar(im, ax=ax, fraction=0.02, pad=0.01)
     axes[-1].set_xticks(range(len(features)))
     axes[-1].set_xticklabels(features, rotation=90, fontsize=7)
-    axes[0].set_title(f"TabNet dikkat maskeleri - ilk {MASK_N_SAMPLES} "
-                      f"test ornegi")
+    axes[0].set_title(f"TabNet Attention Masks - First {MASK_N_SAMPLES} "
+                      f"Test Samples")
     path_masks = _save_figure(fig, "tabnet_masks.png")
 
     # --- Grafik 2: Global ozellik onemi (maskelerden) ---
@@ -425,8 +425,8 @@ def plot_tabnet_masks(model, X_test: pd.DataFrame):
     importance = (importance / importance.sum()).sort_values().tail(20)
     fig, ax = plt.subplots(figsize=(10, 8))
     ax.barh(importance.index, importance.values, color="#8172B3")
-    ax.set_xlabel("Normalize edilmis onem (maskelerin toplami)")
-    ax.set_title("TabNet global ozellik onemi (test seti, ilk 20)")
+    ax.set_xlabel("Normalized Importance (Aggregated Masks)")
+    ax.set_title("TabNet Global Feature Importance (Test Set, Top 20)")
     path_imp = _save_figure(fig, "tabnet_feature_importance.png")
 
     return path_masks, path_imp
@@ -485,16 +485,16 @@ def plot_roc_pr_curves(y_test, y_proba, title_suffix: str):
 
     macro_tpr = np.mean(tpr_interp, axis=0)
     ax_roc.plot(fpr_grid, macro_tpr, color="black", linestyle="--",
-                label=f"Macro ort. (AUC = {auc(fpr_grid, macro_tpr):.3f})")
+                label=f"Macro Avg. (AUC = {auc(fpr_grid, macro_tpr):.3f})")
     ax_roc.plot([0, 1], [0, 1], color="grey", linestyle=":", linewidth=1)
     ax_roc.set_xlabel("False Positive Rate")
     ax_roc.set_ylabel("True Positive Rate (Recall)")
-    ax_roc.set_title(f"ROC egrileri (One-vs-Rest) - {title_suffix}")
+    ax_roc.set_title(f"ROC Curves (One-vs-Rest) - {title_suffix}")
     ax_roc.legend(loc="lower right")
 
     ax_pr.set_xlabel("Recall")
     ax_pr.set_ylabel("Precision")
-    ax_pr.set_title(f"Precision-Recall egrileri - {title_suffix}")
+    ax_pr.set_title(f"Precision-Recall Curves - {title_suffix}")
     ax_pr.legend(loc="lower left")
 
     return _save_figure(fig, "xgb_roc_pr_curves.png")
@@ -609,15 +609,15 @@ def plot_all_models_confusion_matrices(
             f"{model_name} ({set_label})\nMacro F1 = {macro_f1:.3f}",
             fontsize=11,
         )
-        ax.set_xlabel("Tahmin Edilen Sinif")
+        ax.set_xlabel("Predicted Label")
         if idx == 0:
-            ax.set_ylabel("Gercek Sinif")
+            ax.set_ylabel("True Label")
         else:
             ax.set_ylabel("")
 
     fig.suptitle(
-        "Modeller Arasi Satir-Normalize Karmasiklik Matrisleri "
-        "(Kosegen = Recall)",
+        "Side-by-Side Row-Normalized Confusion Matrices "
+        "(Diagonal = Recall)",
         fontsize=14,
         y=1.03,
     )
@@ -628,7 +628,7 @@ def plot_all_models_confusion_matrices(
             ax=axes.ravel().tolist(),
             fraction=0.02,
             pad=0.02,
-            label="Oran (Recall / Hata Orani)",
+            label="Rate / Proportion",
         )
 
     path = VISUALS_DIR / "all_models_confusion_matrices.png"
@@ -662,7 +662,7 @@ def generate_final_plots():
     print("\n[1/6] Eksik veri ve veri genel bakisi")
     plot_missingness()
     plot_class_distribution(
-        {"Orijinal": y_train, "SMOTE": y_smote, "CTGAN": y_ctgan}
+        {"Original": y_train, "SMOTE": y_smote, "CTGAN": y_ctgan}
     )
 
     print("\n[2/6] KDE dagilimlari")
@@ -684,7 +684,7 @@ def generate_final_plots():
     print("\n[5/6] PR ve ROC egrileri (Sampiyon XGBoost)")
     plot_roc_pr_curves(y_test, y_proba, title_suffix)
 
-    print("\n[6/6] Yan yana normalize karmasiklik matrisleri (3 model)")
+    print("\n[6/6] Side-by-side normalized Confusion Matrices (3 models)")
     champion_preds = get_all_champion_predictions(
         X_test, champion, info, tabnet
     )
