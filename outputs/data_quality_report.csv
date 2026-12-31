@@ -1,0 +1,18 @@
+category,check_name,affected_count,total_evaluated,percentage,notes
+deduplication,"Player Totals duplicate (player_id, season) removed",6376,33829,18.8477,Sezon ici takas (2TM/3TM) alt takim satirlari temizlendi
+deduplication,"Advanced duplicate (player_id, season) removed",6376,33829,18.8477,Sezon ici takas (2TM/3TM) alt takim satirlari temizlendi
+deduplication,Draft Pick History duplicate player_id removed,158,8443,1.8714,Tekrar draft edilen oyuncularda en guncel kayit tutuldu
+target_filtering,Missing target (vorp is NaN) rows dropped,4511,27453,16.4317,1973-74 oncesi VORP hesaplanmayan sezon satirlari cikarildi
+domain_anomaly,Games played g <= 0,0,22942,0.0,Toplam 22942 satirda mac sayisi pozitiflik kontrolu
+domain_anomaly,Minutes played mp < 0,0,22942,0.0,Negatif sure kontrolu
+domain_anomaly,"Player age outside [18, 45]",0,22942,0.0,"NBA yas araligi [18, 45] disi gozlem kontrolu"
+domain_anomaly,"Shooting ratios (fg/x3p/x2p/ft_percent) outside [0, 1]",0,84699,0.0,"Standart sut isabet oranlari [0, 1] sinir kontrolu"
+domain_anomaly,Weighted efficiency (e_fg/ts_percent) > 1.0 (valid <= 1.5),32,44167,0.0725,"3 sayi agirligiyla [1.0, 1.5] arasi gecerli uc vakalar"
+domain_anomaly,"Weighted efficiency (e_fg/ts_percent) outside [0, 1.5]",0,44167,0.0,Teorik maksimum 1.5 disinda gecersiz deger kontrolu
+domain_anomaly,"Advanced rate percentages (*_percent) outside [0, 100]",0,181470,0.0,0-100 olcekli ileri yuzde sutunlari sinir kontrolu
+iqr_outlier_summary,Total IQR outlier cells across 40 X_train columns,23114,707100,3.2688,Gercek performans uclari korundu; RobustScaler ile yonetildi
+iqr_outlier_top5,Top 1 IQR outlier column: blk,1483,18180,8.1573,"X_train IQR esikleri: [-38.000, 74.000]"
+iqr_outlier_top5,Top 2 IQR outlier column: x3p,1190,16939,7.0252,"X_train IQR esikleri: [-72.000, 120.000]"
+iqr_outlier_top5,Top 3 IQR outlier column: x2p_percent,1158,16823,6.8834,"X_train IQR esikleri: [0.305, 0.654]"
+iqr_outlier_top5,Top 4 IQR outlier column: blk_percent,1130,18177,6.2166,"X_train IQR esikleri: [-2.000, 4.400]"
+iqr_outlier_top5,Top 5 IQR outlier column: x3pa,1049,16939,6.1928,"X_train IQR esikleri: [-200.500, 339.500]"

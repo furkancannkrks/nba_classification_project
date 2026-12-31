@@ -1,0 +1,9 @@
+fold,splitter,macro_f1,weighted_f1,roc_auc_ovr_macro,pr_auc_ovr_macro,recall_bench,recall_starter,recall_star
+Fold_1,"StratifiedKFold(n_splits=5, shuffle=True, random_state=42)",0.87952,0.888958,0.976272,0.958504,0.872803,0.900995,0.869697
+Fold_2,"StratifiedKFold(n_splits=5, shuffle=True, random_state=42)",0.902911,0.905555,0.980452,0.967564,0.895397,0.908574,0.921212
+Fold_3,"StratifiedKFold(n_splits=5, shuffle=True, random_state=42)",0.884295,0.888962,0.977687,0.962152,0.865272,0.898626,0.912121
+Fold_4,"StratifiedKFold(n_splits=5, shuffle=True, random_state=42)",0.899889,0.907268,0.980891,0.96766,0.885356,0.922785,0.887879
+Fold_5,"StratifiedKFold(n_splits=5, shuffle=True, random_state=42)",0.89592,0.902093,0.980132,0.965565,0.88191,0.91568,0.888218
+Mean,"StratifiedKFold(n_splits=5, shuffle=True, random_state=42)",0.892507,0.898567,0.979087,0.964289,0.880148,0.909332,0.895825
+Std,"StratifiedKFold(n_splits=5, shuffle=True, random_state=42)",0.01013,0.008966,0.002006,0.003929,0.011597,0.010074,0.020699
+Mean_pm_Std,"StratifiedKFold(n_splits=5, shuffle=True, random_state=42)",0.8925 +/- 0.0101,0.8986 +/- 0.0090,0.9791 +/- 0.0020,0.9643 +/- 0.0039,0.8801 +/- 0.0116,0.9093 +/- 0.0101,0.8958 +/- 0.0207

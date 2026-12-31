@@ -1,0 +1,4 @@
+config_id,n_d,n_a,n_steps,epochs_trained,best_epoch,best_val_logloss,val_macro_f1,val_weighted_f1,val_roc_auc_ovr_macro,val_pr_auc_ovr_macro,is_best
+1,8,8,3,80,74,0.244508,0.877641,0.88784,0.977366,0.962782,False
+2,16,16,4,80,76,0.24984,0.885003,0.892819,0.976526,0.959982,False
+3,24,24,5,80,80,0.229684,0.89326,0.89968,0.980407,0.965033,True

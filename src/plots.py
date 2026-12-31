@@ -1,7 +1,7 @@
 """Model aciklanabilirligi (Explainability) - SHAP grafikleri modulu.
 
-Bu modul, Step 3'te secilen en iyi modeli (SMOTE ile egitilmis XGBoost)
-SHAP (SHapley Additive exPlanations) ile aciklar ve iki grafik uretir:
+Bu modul, Faz 3'te secilen en iyi agac modelini (hiperparametre optimizasyonlu
+XGBoost) SHAP (SHapley Additive exPlanations) ile aciklar ve iki grafik uretir:
 
     1. SHAP Bar Plot      : Global ozellik onemi (genel olarak hangi
                             istatistikler en cok onemli?).
@@ -14,6 +14,7 @@ Boylece modelin, egitimde gormedigi oyuncular icin nasil karar verdigini
 inceleriz. Bu adimda hicbir model egitimi / fit islemi yapilmaz.
 """
 
+import json
 from pathlib import Path
 
 import joblib
@@ -36,6 +37,7 @@ MODELS_DIR = PROJECT_ROOT / "models"
 VISUALS_DIR = PROJECT_ROOT / "visuals"
 
 MODEL_PATH = MODELS_DIR / "best_model.joblib"
+MODEL_INFO_PATH = MODELS_DIR / "best_model_info.json"
 X_TEST_PATH = OUTPUT_DIR / "X_test.parquet"
 
 # Sinif indeksleri -> okunabilir isimler (grafik etiketleri icin).
@@ -52,12 +54,20 @@ DPI = 300
 # 1) Model ve Veri Yukleme
 # ---------------------------------------------------------------------------
 def load_model_and_data():
-    """Kaydedilmis en iyi modeli ve test setini yukler.
+    """Kaydedilmis en iyi TreeSHAP modelini ve test setini yukler.
 
-    Test setinin sutun sirasi, modelin egitimde gordugu sutun sirasiyla
-    ayni olmalidir; aksi halde SHAP degerleri yanlis ozelliklere atanir.
+    models/best_model_info.json icindeki 'best_tree_shap_model' anahtarini
+    kontrol eder; yoksa dogrudan best_model.joblib dosyasini yukler.
     """
-    model = joblib.load(MODEL_PATH)
+    target_path = MODEL_PATH
+    if MODEL_INFO_PATH.exists():
+        with open(MODEL_INFO_PATH, encoding="utf-8") as f_info:
+            info = json.load(f_info)
+        tree_meta = info.get("best_tree_shap_model", {})
+        if "model_path" in tree_meta:
+            target_path = MODELS_DIR / tree_meta["model_path"]
+
+    model = joblib.load(target_path)
     X_test = pd.read_parquet(X_TEST_PATH)
 
     # XGBoost (sklearn API) egitimde gordugu sutun isimlerini saklar.

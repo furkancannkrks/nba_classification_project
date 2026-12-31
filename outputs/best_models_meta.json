@@ -1,0 +1,89 @@
+{
+  "overall_champion": {
+    "model": "TabNet",
+    "regime": "Original_TRTR",
+    "macro_f1": 0.881998
+  },
+  "cv_splitter": "StratifiedKFold(n_splits=5, shuffle=True, random_state=42)",
+  "xgb_tuning_engine": "GridSearchCV_InFold_SMOTE",
+  "regimes_available": [
+    "Original_TRTR",
+    "SMOTE_Aug",
+    "CTGAN_Aug",
+    "CTGAN_Pure_TSTR"
+  ],
+  "models": {
+    "Perceptron": {
+      "best_regime": "Original_TRTR",
+      "saved_model_file": "perceptron_model.joblib",
+      "score_type": "decision_function",
+      "hyperparameters": {
+        "eta0": 1.0,
+        "class_weight": "None"
+      },
+      "npz_best_pred_key": "best__Perceptron__y_pred",
+      "npz_best_scores_key": "best__Perceptron__y_scores",
+      "test_metrics": {
+        "macro_f1": 0.755435,
+        "weighted_f1": 0.761245,
+        "roc_auc_ovr_macro": 0.848384,
+        "pr_auc_ovr_macro": 0.771135,
+        "recall_bench": 0.734217,
+        "recall_starter": 0.773281,
+        "recall_star": 0.772021,
+        "macro_precision": 0.751945,
+        "macro_recall": 0.75984
+      }
+    },
+    "XGBoost": {
+      "best_regime": "Original_TRTR",
+      "saved_model_file": "best_model.joblib",
+      "score_type": "predict_proba",
+      "hyperparameters": {
+        "colsample_bytree": 0.8,
+        "learning_rate": 0.08,
+        "max_depth": 6,
+        "min_child_weight": 2,
+        "n_estimators": 400,
+        "reg_lambda": 5.0,
+        "subsample": 0.8
+      },
+      "npz_best_pred_key": "best__XGBoost__y_pred",
+      "npz_best_scores_key": "best__XGBoost__y_scores",
+      "test_metrics": {
+        "macro_f1": 0.876947,
+        "weighted_f1": 0.891069,
+        "roc_auc_ovr_macro": 0.976431,
+        "pr_auc_ovr_macro": 0.954032,
+        "recall_bench": 0.873106,
+        "recall_starter": 0.911533,
+        "recall_star": 0.818653,
+        "macro_precision": 0.887072,
+        "macro_recall": 0.867764
+      }
+    },
+    "TabNet": {
+      "best_regime": "Original_TRTR",
+      "saved_model_file": "tabnet_model.zip",
+      "score_type": "predict_proba",
+      "hyperparameters": {
+        "n_d": 24,
+        "n_a": 24,
+        "n_steps": 5
+      },
+      "npz_best_pred_key": "best__TabNet__y_pred",
+      "npz_best_scores_key": "best__TabNet__y_scores",
+      "test_metrics": {
+        "macro_f1": 0.881998,
+        "weighted_f1": 0.889326,
+        "roc_auc_ovr_macro": 0.976183,
+        "pr_auc_ovr_macro": 0.9559,
+        "recall_bench": 0.879419,
+        "recall_starter": 0.89649,
+        "recall_star": 0.875648,
+        "macro_precision": 0.880331,
+        "macro_recall": 0.883852
+      }
+    }
+  }
+}

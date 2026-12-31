@@ -1,0 +1,12 @@
+method,scope,n_real,n_synthetic,mean_ks_stat,mean_ks_similarity_1_minus_d,pct_features_p_lt_0_05,mean_wasserstein_dist,median_wasserstein_dist,mean_abs_corr_delta
+SMOTE,Class 0 (Bench),5974,4581,0.0602,0.9398,90.0,0.0332,0.0239,0.0187
+SMOTE,Class 2 (Star),1651,8904,0.0395,0.9605,32.0,0.0286,0.028,0.0172
+SMOTE,Minority Overall (Weighted Avg),7625,13485,0.0465,0.9535,51.7,0.0301,0.0269,0.0177
+CTGAN_Augmented,Class 0 (Bench),5974,4581,0.1864,0.8136,100.0,0.1995,0.1419,0.1489
+CTGAN_Augmented,Class 2 (Star),1651,8904,0.2446,0.7554,96.0,0.3349,0.2977,0.1819
+CTGAN_Augmented,Minority Overall (Weighted Avg),7625,13485,0.2248,0.7752,97.36,0.2889,0.2625,0.1707
+CTGAN_Pure_TSTR,Class 0 (Bench),5974,5974,0.1852,0.8148,100.0,0.1993,0.14,0.1509
+CTGAN_Pure_TSTR,Class 1 (Starter),10555,10555,0.1422,0.8578,98.0,0.1651,0.1415,0.1361
+CTGAN_Pure_TSTR,Class 2 (Star),1651,1651,0.2478,0.7522,94.0,0.3352,0.3059,0.186
+CTGAN_Pure_TSTR,All Classes (Class-Weighted Avg),18180,18180,0.1659,0.8341,98.29,0.1918,0.1777,0.1455
+CTGAN_Pure_TSTR,"All Classes (Full 18,180 Dataset)",18180,18180,0.1308,0.8692,100.0,0.1512,0.1268,0.1398

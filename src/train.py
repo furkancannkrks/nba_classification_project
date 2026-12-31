@@ -1,29 +1,30 @@
-"""Model egitimi ve degerlendirme modulu.
+"""Ana model egitimi, hiperparametre optimizasyonu ve TSTR/TRTR kiyas modulu.
 
-Bu modul 3 farkli model mimarisini 3 farkli egitim seti uzerinde egitir
-(toplam 9 egitim) ve hepsini AYNI, hic dokunulmamis test seti uzerinde
-degerlendirir:
+Bu modul ``src/models.py`` icindeki sizintisiz (zero data leakage)
+fonksiyonlari kullanarak su dogrusal is akisini calistirir:
 
-    Modeller:
-        1. RandomForestClassifier  (Baseline - bagging ensemble)
-        2. XGBClassifier           (Gradient Boosted Decision Trees)
-        3. TabNetClassifier        (Derin ogrenme - attention tabanli)
+    1. Veri Yukleme (4 egitim rejimi + dokunulmamis gercek X_test / y_test):
+       - Original_TRTR   : Gercek dengesiz X_train (18,180 satir)
+       - SMOTE_Aug       : Gercek + SMOTE azinlik cogaltma (31,665 satir)
+       - CTGAN_Aug       : Gercek + CTGAN azinlik cogaltma (31,665 satir)
+       - CTGAN_Pure_TSTR : %100 sentetik CTGAN seti (18,180 satir - saf TSTR)
 
-    Egitim setleri:
-        a. original : Dengesiz orijinal X_train
-        b. smote    : SMOTE ile dengelenmis X_train
-        c. ctgan    : CTGAN ile dengelenmis X_train
+    2. Hiperparametre Optimizasyonu ve 5-Katli Capraz Dogrulama (SADECE Train):
+       - Perceptron : 5-katli CV ile eta0 ve class_weight taramasi
+                      -> outputs/perceptron_lr_sweep.csv
+       - XGBoost    : Kat-ici SMOTE + 5-katli CV + Optuna / GridSearchCV
+                      -> outputs/xgb_tuning_results.csv
+                      -> outputs/xgb_cv_results.csv
+       - TabNet     : Ic dogrulama (%80/%20) + erken durdurma ile mimari arama
+                      -> outputs/tabnet_tuning_results.csv
 
-Test seti (X_test / y_test) sadece GERCEK veri icerir ve hicbir egitim,
-erken durdurma (early stopping) ya da hiperparametre secimi adiminda
-KULLANILMAZ. Sadece en sondaki performans olcumu icin kullanilir.
-
-Metrikler hakkinda:
-    Proje kurallarina gore sinif dengesizligi nedeniyle Accuracy yaniltici
-    bir metriktir: Cogunluk sinifini (Starter) her zaman tahmin eden "aptal"
-    bir model bile yuksek accuracy alabilir. Bu yuzden model secimi
-    Macro F1-Score ile yapilir. Accuracy sadece karsilastirma amaciyla
-    raporlanir. Ek olarak Weighted F1, ROC-AUC ve PR-AUC da hesaplanir.
+    3. 12 Deneylik Anaarsiv Karsilastirmasi (3 Model x 4 Rejim -> X_test):
+       - Sonuclar -> outputs/model_comparison_results.csv
+       - Sampiyon modeller -> models/ (XGBoost, TabNet, Perceptron)
+       - XGBoost dogal ozellik onemi -> outputs/xgb_feature_importance.csv
+       - TabNet kayip (loss) gecmisi -> outputs/tabnet_loss_history.csv
+       - Faz 4 gorsellestirme skorlari -> outputs/test_scores_for_plots.npz
+         ve outputs/best_models_meta.json
 """
 
 import json
@@ -32,19 +33,37 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-import torch
-from pytorch_tabnet.tab_model import TabNetClassifier
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import (
-    accuracy_score,
-    average_precision_score,
-    f1_score,
-    precision_score,
-    recall_score,
-    roc_auc_score,
-)
-from sklearn.preprocessing import label_binarize
-from xgboost import XGBClassifier
+
+try:
+    from src.models import (
+        RANDOM_STATE,
+        build_perceptron,
+        build_xgboost,
+        evaluate_predictions,
+        fit_tabnet_with_val,
+        get_cv_splitter,
+        predict_with_scores,
+        save_xgb_feature_importance,
+        set_global_seeds,
+        tune_and_cv_xgboost,
+        tune_perceptron_lr,
+        tune_tabnet_architecture,
+    )
+except ImportError:
+    from models import (
+        RANDOM_STATE,
+        build_perceptron,
+        build_xgboost,
+        evaluate_predictions,
+        fit_tabnet_with_val,
+        get_cv_splitter,
+        predict_with_scores,
+        save_xgb_feature_importance,
+        set_global_seeds,
+        tune_and_cv_xgboost,
+        tune_perceptron_lr,
+        tune_tabnet_architecture,
+    )
 
 # ---------------------------------------------------------------------------
 # Sabitler (Constants)
@@ -53,258 +72,98 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
 MODELS_DIR = PROJECT_ROOT / "models"
 
-RANDOM_STATE = 42
-CLASSES = [0, 1, 2]  # 0: Bench, 1: Starter, 2: Star
-
-# Egitim seti adi -> parquet dosya son eki. Orijinal set son ek almaz.
-TRAIN_SETS = {
-    "original": "",
-    "smote": "_smote",
-    "ctgan": "_ctgan",
+# 4 Egitim rejimi: TRTR, 2 Cogaltma (Augmentation) ve Saf TSTR.
+TRAIN_REGIMES = {
+    "Original_TRTR": ("X_train", "y_train"),
+    "SMOTE_Aug": ("X_train_smote", "y_train_smote"),
+    "CTGAN_Aug": ("X_train_ctgan", "y_train_ctgan"),
+    "CTGAN_Pure_TSTR": ("X_train_ctgan_tstr", "y_train_ctgan_tstr"),
 }
 
-# TabNet egitim tur sayisi. Test setini early stopping icin kullanmak veri
-# sizintisi olacagindan ve egitim setinden rastgele bir dogrulama seti
-# ayirmak ayni oyuncunun sezonlarini bolecegi icin (kural 2: sadece
-# GroupShuffleSplit), TabNet sabit sayida epoch ile egitilir.
-TABNET_MAX_EPOCHS = 50
+MODEL_FAMILIES = ["Perceptron", "XGBoost", "TabNet"]
 
 
 # ---------------------------------------------------------------------------
 # 1) Veri Yukleme
 # ---------------------------------------------------------------------------
-def _read_xy(suffix_x: str, suffix_y: str):
-    """Bir X / y parquet ciftini okur. y tek sutunlu DataFrame -> Series."""
-    X = pd.read_parquet(OUTPUT_DIR / f"{suffix_x}.parquet")
-    y = pd.read_parquet(OUTPUT_DIR / f"{suffix_y}.parquet").iloc[:, 0]
+def _read_xy(x_stem: str, y_stem: str):
+    """outputs/ altindan bir X / y parquet ciftini okur."""
+    X = pd.read_parquet(OUTPUT_DIR / f"{x_stem}.parquet")
+    y = pd.read_parquet(OUTPUT_DIR / f"{y_stem}.parquet").iloc[:, 0]
     return X, y.astype(int).to_numpy()
 
 
-def load_datasets():
-    """Uc egitim setini ve tek test setini okur.
-
-    Returns:
-        train_sets (dict): {"original": (X, y), "smote": ..., "ctgan": ...}
-        X_test, y_test : Hic dokunulmamis gercek test verisi.
-    """
-    train_sets = {
-        name: _read_xy(f"X_train{suffix}", f"y_train{suffix}")
-        for name, suffix in TRAIN_SETS.items()
+def load_all_regimes():
+    """4 egitim rejimini ve dokunulmamis gercek test setini yukler."""
+    regimes = {
+        regime_name: _read_xy(x_stem, y_stem)
+        for regime_name, (x_stem, y_stem) in TRAIN_REGIMES.items()
     }
     X_test, y_test = _read_xy("X_test", "y_test")
 
-    # Guvenlik kontrolu: tum setlerde sutunlar ayni sirada olmali; aksi
-    # halde model, test setinde yanlis sutunlari yanlis anlamla okur.
-    for name, (X, _) in train_sets.items():
-        assert list(X.columns) == list(X_test.columns), (
-            f"'{name}' egitim seti ile test seti sutunlari uyusmuyor!"
+    for regime_name, (X_reg, _) in regimes.items():
+        assert list(X_reg.columns) == list(X_test.columns), (
+            f"'{regime_name}' sutun sirasi X_test ile uyusmuyor!"
         )
-    return train_sets, X_test, y_test
+    return regimes, X_test, y_test
 
 
 # ---------------------------------------------------------------------------
-# 2) Model Tanimlari
+# 2) Geriye Donuk Uyumluluk Yardimcilari (Faz 4 import uyumu icin)
 # ---------------------------------------------------------------------------
-def build_random_forest():
-    """Model 1 - Baseline: Random Forest.
-
-    Bagging mantigi: Yuzlerce karar agaci, verinin farkli bootstrap
-    orneklemleri ve rastgele ozellik alt kumeleri uzerinde BAGIMSIZ
-    olarak egitilir; tahmin, agaclarin oy cokluguyla yapilir. Agaclar
-    birbirinden bagimsiz hata yaptigi icin ortalama almak varyansi
-    (overfitting) azaltir. Olceklemeye ihtiyac duymaz, guclu bir
-    referans (baseline) modeldir.
-
-    Bilerek class_weight KULLANMIYORUZ: Boylece dengesizligin etkisini ve
-    SMOTE / CTGAN'in katkisini "saf" olarak gorebiliriz.
-    """
-    return RandomForestClassifier(
-        n_estimators=300,
-        min_samples_leaf=2,
-        n_jobs=-1,
-        random_state=RANDOM_STATE,
-    )
-
-
-def build_xgboost():
-    """Model 2 - GBDT Ensemble: XGBoost.
-
-    Boosting mantigi: Agaclar SIRAYLA egitilir; her yeni agac, onceki
-    agaclarin yaptigi hatalari (kayip fonksiyonunun gradyanini) duzeltmeye
-    odaklanir. Random Forest'tan farki budur: RF varyansi, boosting ise
-    yanliligi (bias) azaltir.
-
-    Parametreler:
-        * objective='multi:softprob' : 3 sinif icin olasilik ciktisi
-          (softmax). ROC-AUC / PR-AUC hesabi icin olasiliklara ihtiyacimiz var.
-        * learning_rate=0.05 : Her agacin katkisini kucultur; daha cok
-          agacla daha genellenebilir bir model elde edilir.
-        * subsample / colsample_bytree=0.8 : Her agac satir ve sutunlarin
-          %80'ini gorur -> ek rastgelelik, daha az overfitting.
-        * tree_method='hist' : Ozellikleri histogram kutularina bolerek
-          egitimi ciddi olcude hizlandirir.
-    """
-    return XGBClassifier(
-        n_estimators=400,
-        learning_rate=0.05,
-        max_depth=6,
-        subsample=0.8,
-        colsample_bytree=0.8,
-        objective="multi:softprob",
-        num_class=len(CLASSES),
-        eval_metric="mlogloss",
-        tree_method="hist",
-        n_jobs=-1,
-        random_state=RANDOM_STATE,
-    )
-
-
-def build_tabnet():
-    """Model 3 - Derin Ogrenme: TabNet.
-
-    TabNet, tablo verisi icin tasarlanmis attention tabanli bir sinir agidir:
-        * Sirali karar adimlari (n_steps): Her adimda model, "attentive
-          transformer" ile hangi ozelliklere bakacagini secer.
-        * Sparsemax maskesi: Softmax'tan farkli olarak cogu ozellige TAM
-          SIFIR agirlik verir; yani her adimda az sayida ozellik secilir
-          (ozellik secimi modelin icine gomulu).
-        * Yorumlanabilirlik: Bu maskeler sayesinde hangi ozelligin hangi
-          karar adiminda ne kadar kullanildigi gorulebilir (ileride
-          "TabNet Masks" grafigi icin kullanilacak).
-
-    Parametreler:
-        * n_d / n_a : Karar ve attention katmanlarinin genisligi.
-        * n_steps   : Karar adimi sayisi.
-        * gamma     : Bir ozelligin farkli adimlarda tekrar kullanilmasini
-          ne kadar cezalandiracagimiz (1.0 = hic tekrar kullanma egilimi
-          yuksek, buyudukce tekrar kullanim serbestlesir).
-        * lambda_sparse : Maskelerin seyrek olmasini tesvik eden ceza.
-    """
-    return TabNetClassifier(
-        n_d=16,
-        n_a=16,
-        n_steps=4,
-        gamma=1.5,
-        lambda_sparse=1e-4,
-        optimizer_fn=torch.optim.Adam,
-        optimizer_params={"lr": 2e-2},
-        scheduler_fn=torch.optim.lr_scheduler.StepLR,
-        scheduler_params={"step_size": 10, "gamma": 0.9},
-        seed=RANDOM_STATE,
-        verbose=10,
-    )
-
-
-MODEL_BUILDERS = {
-    "RandomForest": build_random_forest,
-    "XGBoost": build_xgboost,
-    "TabNet": build_tabnet,
-}
-
-
-# ---------------------------------------------------------------------------
-# 3) Egitim ve Tahmin
-# ---------------------------------------------------------------------------
-def train_model(model_name: str, X: pd.DataFrame, y: np.ndarray):
-    """Verilen isimdeki modeli olusturur ve egitim seti uzerinde egitir.
-
-    TabNet, pandas DataFrame yerine float32 numpy dizisi bekler (PyTorch
-    tensorlerine donusturulecegi icin). Agac modelleri DataFrame ile
-    calisir ve ozellik isimlerini saklar.
-    """
-    model = MODEL_BUILDERS[model_name]()
-
-    if model_name == "TabNet":
-        model.fit(
-            X.to_numpy(dtype=np.float32),
-            y,
-            max_epochs=TABNET_MAX_EPOCHS,
-            batch_size=1024,
-            # Ghost Batch Normalization: buyuk batch kucuk sanal batch'lere
-            # bolunerek normalize edilir; egitimi kararli hale getirir.
-            virtual_batch_size=128,
-            drop_last=False,
-        )
-    else:
+def train_model(
+    model_name: str,
+    X: pd.DataFrame,
+    y: np.ndarray,
+    params: dict = None,
+):
+    """Verilen model ailesini tek bir egitim kumesi uzerinde egitir."""
+    params = params or {}
+    if model_name == "Perceptron":
+        model = build_perceptron(**params)
         model.fit(X, y)
-    return model
+        return model
+    if model_name == "XGBoost":
+        model = build_xgboost(params)
+        model.fit(X, y)
+        return model
+    if model_name == "TabNet":
+        cfg = {"n_d": 16, "n_a": 16, "n_steps": 4, **params}
+        model, _, _ = fit_tabnet_with_val(X, y, **cfg)
+        return model
+    raise ValueError(f"Desteklenmeyen model adi: {model_name}")
 
 
 def predict(model, model_name: str, X: pd.DataFrame):
-    """Sinif tahminlerini ve sinif olasiliklarini dondurur."""
-    if model_name == "TabNet":
-        X_in = X.to_numpy(dtype=np.float32)
-    else:
-        X_in = X
-    y_pred = np.asarray(model.predict(X_in)).astype(int)
-    y_proba = model.predict_proba(X_in)
-    return y_pred, y_proba
+    """Tahmin etiketlerini ve olasilik/karar skorlarini dondurur."""
+    return predict_with_scores(model, model_name, X)
 
 
 # ---------------------------------------------------------------------------
-# 4) Degerlendirme
-# ---------------------------------------------------------------------------
-def evaluate(y_true, y_pred, y_proba) -> dict:
-    """Test seti metriklerini hesaplar.
-
-    * Macro metrikler: Her sinif icin metrik ayri hesaplanir ve sinif
-      buyuklugune BAKILMAKSIZIN esit agirlikla ortalanir. Boylece az
-      sayidaki "Star" sinifindaki basari, "Starter" kadar onemsenir.
-    * Weighted F1: Sinif buyuklugune gore agirlikli ortalama.
-    * ROC-AUC (One-vs-Rest, macro): Her sinif "kendisi vs. digerleri"
-      olarak ele alinir; modelin siniflari olasiliklarla ne kadar iyi
-      SIRALADIGINI olcer (esik degerinden bagimsizdir).
-    * PR-AUC (Average Precision, macro): Precision-Recall egrisi altindaki
-      alan. Dengesiz veride ROC-AUC'den daha ayirt edicidir cunku cok
-      sayidaki dogru negatiften etkilenmez.
-    * zero_division=0: Model bir sinifi hic tahmin etmezse precision
-      tanimsiz olur; uyari yerine 0 kabul edilir.
-    """
-    y_true_bin = label_binarize(y_true, classes=CLASSES)
-    return {
-        "accuracy": accuracy_score(y_true, y_pred),
-        "macro_precision": precision_score(
-            y_true, y_pred, average="macro", zero_division=0
-        ),
-        "macro_recall": recall_score(
-            y_true, y_pred, average="macro", zero_division=0
-        ),
-        "macro_f1": f1_score(y_true, y_pred, average="macro"),
-        "weighted_f1": f1_score(y_true, y_pred, average="weighted"),
-        "roc_auc_ovr": roc_auc_score(
-            y_true, y_proba, multi_class="ovr", average="macro"
-        ),
-        "pr_auc_macro": average_precision_score(
-            y_true_bin, y_proba, average="macro"
-        ),
-    }
-
-
-# ---------------------------------------------------------------------------
-# 5) Raporlama ve Kayit
+# 3) Raporlama ve Kayit Fonksiyonlari
 # ---------------------------------------------------------------------------
 def to_markdown_table(results: pd.DataFrame) -> str:
-    """Sonuc tablosunu Markdown formatinda metne cevirir.
-
-    pandas.to_markdown ek bir paket (tabulate) gerektirdigi icin tabloyu
-    elle olusturuyoruz.
-    """
+    """12 satirlik karsilastirma tablosunu temiz Markdown metnine cevirir."""
     columns = [
         ("model", "Model"),
-        ("train_set", "Train Set"),
+        ("regime", "Regime"),
         ("macro_f1", "Macro F1"),
         ("weighted_f1", "Weighted F1"),
-        ("macro_precision", "Macro Prec."),
-        ("macro_recall", "Macro Recall"),
-        ("roc_auc_ovr", "ROC-AUC"),
-        ("pr_auc_macro", "PR-AUC"),
-        ("accuracy", "Accuracy"),
+        ("roc_auc_ovr_macro", "ROC-AUC"),
+        ("pr_auc_ovr_macro", "PR-AUC"),
+        ("recall_bench", "Rec(0)"),
+        ("recall_starter", "Rec(1)"),
+        ("recall_star", "Rec(2)"),
     ]
     header = "| " + " | ".join(title for _, title in columns) + " |"
-    separator = "|" + "|".join(
-        ":---" if key in ("model", "train_set") else "---:"
-        for key, _ in columns
-    ) + "|"
+    separator = (
+        "|"
+        + "|".join(
+            ":---" if key in ("model", "regime") else "---:"
+            for key, _ in columns
+        )
+        + "|"
+    )
     rows = []
     for _, row in results.iterrows():
         cells = [
@@ -315,101 +174,286 @@ def to_markdown_table(results: pd.DataFrame) -> str:
     return "\n".join([header, separator, *rows])
 
 
-def save_best_model(model, model_name: str, train_set: str, metrics: dict):
-    """En iyi modeli (en yuksek Macro F1) models/ klasorune kaydeder.
+def save_champions_and_plot_artifacts(
+    best_per_family: dict,
+    all_score_arrays: dict,
+    y_test: np.ndarray,
+    feature_names: list,
+    tuned_params_map: dict,
+    cv_splitter_name: str,
+    xgb_engine_name: str,
+):
+    """3 model ailesinin sampiyonlarini ve Faz 4 test skorlarini kaydeder.
 
-    * Agac modelleri (RF, XGBoost) joblib ile .joblib dosyasina yazilir.
-    * TabNet bir PyTorch modelidir; kendi save_model metodu agirliklari ve
-      parametreleri .zip arsivine yazar (ileride load_model ile yuklenir).
-    Ayrica hangi modelin, hangi egitim setiyle secildigini ve test
-    metriklerini iceren bir JSON dosyasi da kaydedilir.
+    Faz 4 Uyumlulugu:
+        * Genel Sampiyon (Macro F1: TabNet) -> models/tabnet_model.zip
+          ve models/best_model_info.json icinde top-level / overall_champion
+        * En iyi agac modeli (XGBoost) -> models/best_model.joblib (TreeSHAP)
+          ve models/xgboost_model.joblib (best_tree_shap_model anahtari)
+          ve kayip gecmisi -> outputs/tabnet_loss_history.csv
+        * Sampiyon Perceptron -> models/perceptron_model.joblib
+        * Tum 12 kombinasyonun test skorlari + aile bazli en iyi skorlar
+          -> outputs/test_scores_for_plots.npz ve outputs/best_models_meta.json
     """
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
-
-    if model_name == "TabNet":
-        # save_model dosya adina otomatik olarak .zip ekler.
-        saved_path = model.save_model(str(MODELS_DIR / "best_model_tabnet"))
-    else:
-        saved_path = MODELS_DIR / "best_model.joblib"
-        joblib.dump(model, saved_path)
-
-    info = {
-        "model": model_name,
-        "train_set": train_set,
-        "model_path": str(Path(saved_path).name),
-        "selection_metric": "macro_f1",
-        "test_metrics": {k: round(float(v), 6) for k, v in metrics.items()},
-    }
-    with open(MODELS_DIR / "best_model_info.json", "w",
-              encoding="utf-8") as f:
-        json.dump(info, f, indent=2, ensure_ascii=False)
-    return saved_path
-
-
-def _set_seeds():
-    """Tekrarlanabilirlik icin numpy ve torch tohumlarini sabitler."""
-    np.random.seed(RANDOM_STATE)
-    torch.manual_seed(RANDOM_STATE)
-
-
-# ---------------------------------------------------------------------------
-# 6) Ana Akis
-# ---------------------------------------------------------------------------
-def run_model_training():
-    """3 model x 3 egitim seti = 9 egitimi calistirir, raporlar, kaydeder."""
-    _set_seeds()
-    train_sets, X_test, y_test = load_datasets()
-
-    records = []
-    best = {"macro_f1": -1.0}
-
-    for model_name in MODEL_BUILDERS:
-        for set_name, (X_train, y_train) in train_sets.items():
-            print(f"\n>>> Egitiliyor: {model_name} | train set: {set_name} "
-                  f"({X_train.shape[0]} satir)")
-
-            model = train_model(model_name, X_train, y_train)
-
-            # Degerlendirme SADECE gercek ve dokunulmamis test seti uzerinde.
-            y_pred, y_proba = predict(model, model_name, X_test)
-            metrics = evaluate(y_test, y_pred, y_proba)
-            records.append(
-                {"model": model_name, "train_set": set_name, **metrics}
-            )
-            print(f"    Macro F1: {metrics['macro_f1']:.4f} | "
-                  f"Accuracy: {metrics['accuracy']:.4f}")
-
-            # En iyi modeli bellekte tutuyoruz; 9 modelin hepsini diske
-            # yazmak yerine sadece kazanani kaydedecegiz.
-            if metrics["macro_f1"] > best["macro_f1"]:
-                best = {
-                    "macro_f1": metrics["macro_f1"],
-                    "model": model,
-                    "model_name": model_name,
-                    "train_set": set_name,
-                    "metrics": metrics,
-                }
-
-    results = pd.DataFrame(records).sort_values(
-        "macro_f1", ascending=False
-    ).reset_index(drop=True)
-
-    # Tum sonuclari ileride rapor / grafik icin CSV olarak da sakliyoruz.
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    results.to_csv(OUTPUT_DIR / "model_results.csv", index=False)
 
-    saved_path = save_best_model(
-        best["model"], best["model_name"], best["train_set"], best["metrics"]
+    saved_paths = {}
+
+    # 1) Perceptron sampiyonu kaydi.
+    perc_entry = best_per_family["Perceptron"]
+    perc_path = MODELS_DIR / "perceptron_model.joblib"
+    joblib.dump(perc_entry["model"], perc_path)
+    saved_paths["Perceptron"] = perc_path.name
+
+    # 2) XGBoost sampiyonu, SHAP uyumlu best_model.joblib ve ozellik onemi.
+    xgb_entry = best_per_family["XGBoost"]
+    xgb_best_path = MODELS_DIR / "best_model.joblib"
+    xgb_named_path = MODELS_DIR / "xgboost_model.joblib"
+    joblib.dump(xgb_entry["model"], xgb_best_path)
+    joblib.dump(xgb_entry["model"], xgb_named_path)
+    saved_paths["XGBoost"] = xgb_best_path.name
+
+    save_xgb_feature_importance(
+        xgb_entry["model"],
+        feature_names,
+        OUTPUT_DIR / "xgb_feature_importance.csv",
     )
 
-    print("\n" + "=" * 70)
-    print("TEST SETI SONUCLARI (Macro F1'e gore sirali)")
-    print("=" * 70)
-    print(to_markdown_table(results))
-    print(f"\nEn iyi model : {best['model_name']} "
-          f"(train set: {best['train_set']}, "
-          f"Macro F1: {best['macro_f1']:.4f})")
-    print(f"Kaydedildi   : {saved_path}")
+    # 3) TabNet sampiyonu ve epoch bazli kayip (loss) gecmisi.
+    tab_entry = best_per_family["TabNet"]
+    tab_zip_str = tab_entry["model"].save_model(
+        str(MODELS_DIR / "tabnet_model")
+    )
+    saved_paths["TabNet"] = Path(tab_zip_str).name
+
+    loss_df = tab_entry["history_df"].copy()
+    loss_df.insert(0, "regime", tab_entry["regime"])
+    loss_df.insert(1, "n_d", tuned_params_map["TabNet"]["n_d"])
+    loss_df.insert(2, "n_a", tuned_params_map["TabNet"]["n_a"])
+    loss_df.insert(3, "n_steps", tuned_params_map["TabNet"]["n_steps"])
+    loss_df.to_csv(OUTPUT_DIR / "tabnet_loss_history.csv", index=False)
+
+    # Genel sampiyon (Macro F1 lideri) + TreeSHAP XGBoost meta bilgisi.
+    overall_winner = max(
+        MODEL_FAMILIES, key=lambda fam: best_per_family[fam]["macro_f1"]
+    )
+    champ_entry = best_per_family[overall_winner]
+    champ_metrics = {
+        k: round(float(v), 6) for k, v in champ_entry["metrics"].items()
+    }
+    champ_block = {
+        "model": overall_winner,
+        "train_set": champ_entry["regime"],
+        "model_path": saved_paths[overall_winner],
+        "selection_metric": "macro_f1",
+        "hyperparameters": tuned_params_map[overall_winner],
+        "test_metrics": champ_metrics,
+    }
+    best_info = {
+        **champ_block,
+        "overall_champion": champ_block,
+        "best_tree_shap_model": {
+            "model": "XGBoost",
+            "train_set": xgb_entry["regime"],
+            "model_path": xgb_best_path.name,
+            "named_model_path": xgb_named_path.name,
+            "purpose": (
+                "Exact TreeExplainer SHAP attribution & GBDT Gain analysis"
+            ),
+            "hyperparameters": tuned_params_map["XGBoost"],
+            "test_metrics": {
+                k: round(float(v), 6) for k, v in xgb_entry["metrics"].items()
+            },
+        },
+    }
+    with open(
+        MODELS_DIR / "best_model_info.json", "w", encoding="utf-8"
+    ) as f_info:
+        json.dump(best_info, f_info, indent=2, ensure_ascii=False)
+
+    # 4) Faz 4 gorsellestirme icin sikistirilmis NPZ skor paketi.
+    npz_payload = {"y_test": np.asarray(y_test, dtype=int)}
+    npz_payload.update(all_score_arrays)
+
+    for family in MODEL_FAMILIES:
+        entry = best_per_family[family]
+        reg = entry["regime"]
+        npz_payload[f"best__{family}__y_pred"] = all_score_arrays[
+            f"{family}__{reg}__y_pred"
+        ]
+        npz_payload[f"best__{family}__y_scores"] = all_score_arrays[
+            f"{family}__{reg}__y_scores"
+        ]
+
+    np.savez_compressed(
+        OUTPUT_DIR / "test_scores_for_plots.npz", **npz_payload
+    )
+
+    # 5) Meta veri JSON dosyasi (outputs/best_models_meta.json).
+    meta = {
+        "overall_champion": {
+            "model": overall_winner,
+            "regime": best_per_family[overall_winner]["regime"],
+            "macro_f1": round(
+                float(best_per_family[overall_winner]["macro_f1"]), 6
+            ),
+        },
+        "cv_splitter": cv_splitter_name,
+        "xgb_tuning_engine": xgb_engine_name,
+        "regimes_available": list(TRAIN_REGIMES.keys()),
+        "models": {},
+    }
+
+    for family in MODEL_FAMILIES:
+        entry = best_per_family[family]
+        score_kind = (
+            "decision_function" if family == "Perceptron" else "predict_proba"
+        )
+        meta["models"][family] = {
+            "best_regime": entry["regime"],
+            "saved_model_file": saved_paths[family],
+            "score_type": score_kind,
+            "hyperparameters": tuned_params_map[family],
+            "npz_best_pred_key": f"best__{family}__y_pred",
+            "npz_best_scores_key": f"best__{family}__y_scores",
+            "test_metrics": {
+                k: round(float(v), 6) for k, v in entry["metrics"].items()
+            },
+        }
+
+    with open(
+        OUTPUT_DIR / "best_models_meta.json", "w", encoding="utf-8"
+    ) as f_meta:
+        json.dump(meta, f_meta, indent=2, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------------------
+# 4) Ana Egitim Akisi
+# ---------------------------------------------------------------------------
+def run_model_training():
+    """Hiperparametre optimizasyonu, CV ve 3x4=12 deney akisini calistirir."""
+    set_global_seeds(RANDOM_STATE)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    regimes, X_test, y_test = load_all_regimes()
+    X_orig, y_orig = regimes["Original_TRTR"]
+
+    # 1) CV Bolucu Secimi (X_test'e kesinlikle dokunulmaz).
+    cv_splits, splitter_name = get_cv_splitter(OUTPUT_DIR, X_orig, y_orig)
+
+    # 2) Model 1 - Perceptron eta0 & class_weight 5-katli CV taramasi.
+    best_perc_params, _ = tune_perceptron_lr(
+        X_orig, y_orig, cv_splits, OUTPUT_DIR / "perceptron_lr_sweep.csv"
+    )
+
+    # 3) Model 2 - XGBoost kat-ici SMOTE + 5-katli CV + Optuna/GridSearchCV.
+    best_xgb_params, xgb_engine, _, _ = tune_and_cv_xgboost(
+        X_orig,
+        y_orig,
+        cv_splits,
+        splitter_name,
+        OUTPUT_DIR / "xgb_tuning_results.csv",
+        OUTPUT_DIR / "xgb_cv_results.csv",
+    )
+
+    # 4) Model 3 - TabNet mimari taramasi (ic %80/%20 dogrulama + early stop).
+    best_tabnet_cfg, _ = tune_tabnet_architecture(
+        X_orig, y_orig, OUTPUT_DIR / "tabnet_tuning_results.csv"
+    )
+
+    tuned_params_map = {
+        "Perceptron": {
+            "eta0": best_perc_params["eta0"],
+            "class_weight": (
+                "None"
+                if best_perc_params["class_weight"] is None
+                else str(best_perc_params["class_weight"])
+            ),
+        },
+        "XGBoost": best_xgb_params,
+        "TabNet": best_tabnet_cfg,
+    }
+
+    # 5) 3 Model x 4 Egitim Rejimi = 12 Deney (TRTR, Augmentation, Pure TSTR).
+    records = []
+    all_score_arrays = {}
+    best_per_family = {fam: {"macro_f1": -1.0} for fam in MODEL_FAMILIES}
+
+    for family in MODEL_FAMILIES:
+        for regime_name, (X_reg, y_reg) in regimes.items():
+            print(
+                f"\n>>> Egitiliyor: {family:<10} | Rejim: {regime_name:<16} "
+                f"({len(X_reg)} satir)"
+            )
+            history_df = None
+            if family == "Perceptron":
+                model = build_perceptron(**best_perc_params)
+                model.fit(X_reg, y_reg)
+            elif family == "XGBoost":
+                model = build_xgboost(best_xgb_params)
+                model.fit(X_reg, y_reg)
+            else:
+                model, _, history_df = fit_tabnet_with_val(
+                    X_reg, y_reg, **best_tabnet_cfg
+                )
+
+            y_pred, y_scores = predict_with_scores(model, family, X_test)
+            metrics = evaluate_predictions(y_test, y_pred, y_scores)
+
+            all_score_arrays[f"{family}__{regime_name}__y_pred"] = y_pred
+            all_score_arrays[f"{family}__{regime_name}__y_scores"] = y_scores
+
+            row = {
+                "model": family,
+                "regime": regime_name,
+                "train_rows": len(X_reg),
+                **{k: round(v, 6) for k, v in metrics.items()},
+            }
+            records.append(row)
+            print(
+                f"    Test Macro F1: {metrics['macro_f1']:.4f} | "
+                f"ROC-AUC: {metrics['roc_auc_ovr_macro']:.4f} | "
+                f"PR-AUC: {metrics['pr_auc_ovr_macro']:.4f}"
+            )
+
+            if metrics["macro_f1"] > best_per_family[family]["macro_f1"]:
+                best_per_family[family] = {
+                    "macro_f1": metrics["macro_f1"],
+                    "regime": regime_name,
+                    "model": model,
+                    "metrics": metrics,
+                    "history_df": history_df,
+                }
+
+    results_df = (
+        pd.DataFrame(records)
+        .sort_values("macro_f1", ascending=False)
+        .reset_index(drop=True)
+    )
+    results_df.to_csv(
+        OUTPUT_DIR / "model_comparison_results.csv", index=False
+    )
+
+    save_champions_and_plot_artifacts(
+        best_per_family=best_per_family,
+        all_score_arrays=all_score_arrays,
+        y_test=y_test,
+        feature_names=X_test.columns.tolist(),
+        tuned_params_map=tuned_params_map,
+        cv_splitter_name=splitter_name,
+        xgb_engine_name=xgb_engine,
+    )
+
+    print("\n" + "=" * 78)
+    print("12 DENEYLIK TEST SONUCLARI (3 MODEL x 4 REJIM - Macro F1 Sirali)")
+    print("=" * 78)
+    print(to_markdown_table(results_df))
+    for family in MODEL_FAMILIES:
+        b = best_per_family[family]
+        print(
+            f"  En iyi {family:<10}: {b['regime']:<16} "
+            f"(Macro F1 = {b['macro_f1']:.4f})"
+        )
 
 
 if __name__ == "__main__":

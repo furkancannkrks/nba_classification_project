@@ -1,0 +1,3 @@
+mvi_method,masked_test_cells,masked_rmse_unscaled,masked_mae_unscaled,downstream_macro_f1,downstream_weighted_f1,downstream_roc_auc_ovr
+SimpleImputer(strategy='median'),10132,192.4837,69.4158,0.861439,0.88164,0.972009
+"KNNImputer(n_neighbors=5, weights='distance')",10132,34.6546,12.6543,0.861646,0.881345,0.972192

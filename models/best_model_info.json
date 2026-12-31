@@ -1,15 +1,71 @@
 {
-  "model": "XGBoost",
-  "train_set": "smote",
-  "model_path": "best_model.joblib",
+  "model": "TabNet",
+  "train_set": "Original_TRTR",
+  "model_path": "tabnet_model.zip",
   "selection_metric": "macro_f1",
+  "hyperparameters": {
+    "n_d": 24,
+    "n_a": 24,
+    "n_steps": 5
+  },
   "test_metrics": {
-    "accuracy": 0.887232,
-    "macro_precision": 0.865264,
-    "macro_recall": 0.883704,
-    "macro_f1": 0.874099,
-    "weighted_f1": 0.887511,
-    "roc_auc_ovr": 0.975087,
-    "pr_auc_macro": 0.950976
+    "macro_f1": 0.881998,
+    "weighted_f1": 0.889326,
+    "roc_auc_ovr_macro": 0.976183,
+    "pr_auc_ovr_macro": 0.9559,
+    "recall_bench": 0.879419,
+    "recall_starter": 0.89649,
+    "recall_star": 0.875648,
+    "macro_precision": 0.880331,
+    "macro_recall": 0.883852
+  },
+  "overall_champion": {
+    "model": "TabNet",
+    "train_set": "Original_TRTR",
+    "model_path": "tabnet_model.zip",
+    "selection_metric": "macro_f1",
+    "hyperparameters": {
+      "n_d": 24,
+      "n_a": 24,
+      "n_steps": 5
+    },
+    "test_metrics": {
+      "macro_f1": 0.881998,
+      "weighted_f1": 0.889326,
+      "roc_auc_ovr_macro": 0.976183,
+      "pr_auc_ovr_macro": 0.9559,
+      "recall_bench": 0.879419,
+      "recall_starter": 0.89649,
+      "recall_star": 0.875648,
+      "macro_precision": 0.880331,
+      "macro_recall": 0.883852
+    }
+  },
+  "best_tree_shap_model": {
+    "model": "XGBoost",
+    "train_set": "Original_TRTR",
+    "model_path": "best_model.joblib",
+    "named_model_path": "xgboost_model.joblib",
+    "purpose": "Exact TreeExplainer SHAP attribution & GBDT Gain analysis",
+    "hyperparameters": {
+      "colsample_bytree": 0.8,
+      "learning_rate": 0.08,
+      "max_depth": 6,
+      "min_child_weight": 2,
+      "n_estimators": 400,
+      "reg_lambda": 5.0,
+      "subsample": 0.8
+    },
+    "test_metrics": {
+      "macro_f1": 0.876947,
+      "weighted_f1": 0.891069,
+      "roc_auc_ovr_macro": 0.976431,
+      "pr_auc_ovr_macro": 0.954032,
+      "recall_bench": 0.873106,
+      "recall_starter": 0.911533,
+      "recall_star": 0.818653,
+      "macro_precision": 0.887072,
+      "macro_recall": 0.867764
+    }
   }
 }
